@@ -1,0 +1,8 @@
+build_host = "local"
+build_command = ""
+test_command = "/Users/I530566/.local/bin/uv run --project backend --extra dev pytest tests --ignore=tests/integration"
+coverage_command = ""
+capture_command = "scripts/capture"
+capture = ""
+ui_screenshots = true
+ci = ""
