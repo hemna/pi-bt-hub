@@ -158,7 +158,7 @@ async def bridge_service_logs(request: Request) -> JSONResponse | PlainTextRespo
 
 
 async def bridge_service_install(request: Request) -> JSONResponse | HTMLResponse:
-    """Install bt-bridge from GitHub."""
+    """Install bt-bridge from this repository."""
     service = get_bridge_service()
     result = await service.install_bt_bridge()
     if "hx-request" in request.headers:

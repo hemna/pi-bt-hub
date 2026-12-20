@@ -63,6 +63,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 bt_hub = ["templates/**/*.html", "py.typed"]
+bt_bridge = ["config.example.json", "web/templates/**/*.html", "web/static/**/*"]
 
 [tool.ruff]
 target-version = "py311"
@@ -76,5 +77,10 @@ select = [
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
+[tool.ruff.lint.per-file-ignores]
+# Vendored from pi-bt-bridge; DBus method names and upstream style are kept intact
+"src/bt_bridge/**" = ["N802", "RUF006", "RUF059", "RUF100", "SIM105", "TC001", "TC003"]
+"../tests/bridge/**" = ["N806", "TC001", "TC003"]
+
 [tool.ruff.lint.isort]
-known-first-party = ["bt_hub"]
+known-first-party = ["bt_hub", "bt_bridge"]

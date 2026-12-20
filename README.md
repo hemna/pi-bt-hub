@@ -210,18 +210,20 @@ WantedBy=multi-user.target
 
 ## Bridge Integration
 
-Pi BT Hub can integrate with the [bt-bridge](https://github.com/hemna/pi-bt-bridge) daemon to provide a web interface for managing the Bluetooth LE to Classic bridge.
+Pi BT Hub bundles the bt-bridge daemon to provide a web interface for managing the Bluetooth LE to Classic bridge.
 
 ### System Dependencies for bt-bridge
 
 The bt-bridge daemon requires the following system packages to be installed:
 
 ```bash
-sudo apt-get install -y python3-pip libgirepository1.0-dev python3-gi gir1.2-glib-2.0
+sudo apt-get install -y python3-pip python3-venv python3-dbus python3-gi gir1.2-glib-2.0 libgirepository1.0-dev
 ```
 
 These packages provide:
 - **python3-pip**: Package installer (bt-bridge uses pip for installation)
+- **python3-venv**: Virtual environment for bt-bridge
+- **python3-dbus**: D-Bus bindings for BlueZ pairing
 - **libgirepository1.0-dev**: Development files for GObject introspection
 - **python3-gi**: Python bindings for GObject introspection
 - **gir1.2-glib-2.0**: GLib introspection data
@@ -243,7 +245,7 @@ If you've enabled bridge integration, you can install bt-bridge directly from th
 
 **Option 2: Manual installation**
 
-See the [bt-bridge documentation](https://github.com/hemna/pi-bt-bridge) for manual installation instructions.
+Run `sudo ./install.sh --bridge-only` from this repository to install only the bridge daemon.
 
 ### Enabling Bridge Integration
 
@@ -324,7 +326,7 @@ sudo tee /etc/sudoers.d/pi-bt-hub > /dev/null <<EOF
 <your-user> ALL=(root) NOPASSWD: /bin/journalctl -u bt-bridge.service *
 
 # bt-bridge installation (one-click install from web UI)
-<your-user> ALL=(root) NOPASSWD: /tmp/bt-bridge-install-wrapper.sh
+<your-user> ALL=(root) NOPASSWD: /path/to/pi-bt-hub/install.sh --bridge-only
 EOF
 
 sudo chmod 440 /etc/sudoers.d/pi-bt-hub

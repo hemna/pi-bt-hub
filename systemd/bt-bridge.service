@@ -1,0 +1,27 @@
+[Unit]
+Description=Bluetooth LE to Classic Bridge Daemon
+Documentation=http://git.hemna.com/hemna/pi-bt-hub
+After=bluetooth.target
+Requires=bluetooth.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/bluetoothctl pairable on
+ExecStartPre=/usr/bin/bluetoothctl discoverable on
+ExecStart=/opt/bt-bridge/.venv/bin/python3 -m bt_bridge.main
+WorkingDirectory=/opt/bt-bridge
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Run as root for Bluetooth access
+User=root
+Group=root
+
+# Environment
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/opt/bt-bridge
+
+[Install]
+WantedBy=multi-user.target

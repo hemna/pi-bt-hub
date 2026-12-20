@@ -19,6 +19,12 @@ INSTALL_DIR="${INSTALL_DIR:-$HOME/pi-bt-hub}"
 PYTHON="${PYTHON:-python3}"
 USE_UV="${USE_UV:-auto}"
 
+# Vendored bt-bridge daemon (installed from this repository)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BRIDGE_SRC_DIR="$SCRIPT_DIR/backend/src/bt_bridge"
+BRIDGE_INSTALL_DIR="${BRIDGE_INSTALL_DIR:-/opt/bt-bridge}"
+BRIDGE_CONFIG_DIR="/etc/bt-bridge"
+
 info() {
     echo -e "${BLUE}[INFO]${NC} $1"
 }
@@ -354,7 +360,7 @@ install_bridge_dependencies() {
     # - libgirepository1.0-dev: Required for PyGObject (D-Bus/GLib bindings)
     # - python3-gi: GObject introspection bindings for Python
     # - gir1.2-glib-2.0: GLib introspection data
-    BRIDGE_DEPS="python3-pip libgirepository1.0-dev python3-gi gir1.2-glib-2.0"
+    BRIDGE_DEPS="python3-pip python3-venv python3-dbus python3-gi gir1.2-glib-2.0 libgirepository1.0-dev"
     
     # Check which packages are missing
     MISSING_PKGS=""
@@ -374,10 +380,52 @@ install_bridge_dependencies() {
     fi
 }
 
+# Install the vendored bt-bridge daemon from this repository
+install_bridge() {
+    info "Installing bt-bridge daemon from this repository..."
+
+    install_bridge_dependencies
+
+    if [ ! -d "$BRIDGE_SRC_DIR" ]; then
+        error "Vendored bridge source not found at $BRIDGE_SRC_DIR"
+        exit 1
+    fi
+
+    sudo mkdir -p "$BRIDGE_INSTALL_DIR" "$BRIDGE_CONFIG_DIR"
+    sudo rm -rf "$BRIDGE_INSTALL_DIR/bt_bridge"
+    sudo cp -r "$BRIDGE_SRC_DIR" "$BRIDGE_INSTALL_DIR/bt_bridge"
+
+    # Keep existing config and TNC history on upgraded installs
+    if [ ! -f "$BRIDGE_CONFIG_DIR/config.json" ]; then
+        sudo cp "$BRIDGE_SRC_DIR/config.example.json" "$BRIDGE_CONFIG_DIR/config.json"
+        sudo chmod 644 "$BRIDGE_CONFIG_DIR/config.json"
+        info "Created default config at $BRIDGE_CONFIG_DIR/config.json"
+    fi
+
+    # System python provides dbus and PyGObject; the venv adds pip packages
+    if [ ! -x "$BRIDGE_INSTALL_DIR/.venv/bin/python3" ]; then
+        sudo python3 -m venv --system-site-packages "$BRIDGE_INSTALL_DIR/.venv"
+    fi
+
+    local EXTRA_INDEX=""
+    local ARCH
+    ARCH=$(uname -m)
+    if [[ "$ARCH" == "armv7l" ]] || [[ "$ARCH" == "aarch64" ]]; then
+        EXTRA_INDEX="--extra-index-url https://www.piwheels.org/simple"
+    fi
+    sudo "$BRIDGE_INSTALL_DIR/.venv/bin/pip" install $EXTRA_INDEX aiohttp aiohttp-jinja2 bless
+
+    # Install the daemon unit with the configured install directory
+    sed "s#/opt/bt-bridge#$BRIDGE_INSTALL_DIR#g" "$SCRIPT_DIR/systemd/bt-bridge.service" \
+        | sudo tee /etc/systemd/system/bt-bridge.service > /dev/null
+    sudo systemctl daemon-reload
+    success "bt-bridge daemon installed to $BRIDGE_INSTALL_DIR"
+}
+
 # Configure bridge integration
 configure_bridge_integration() {
     echo ""
-    read -p "Enable bt-bridge integration? (requires bt-bridge daemon) [y/N] " -n 1 -r
+    read -p "Enable bt-bridge integration? (installs the bridge daemon) [y/N] " -n 1 -r
     echo ""
     if [[ ! $REPLY =~ ^[Yy]$ ]]; then
         return
@@ -385,15 +433,8 @@ configure_bridge_integration() {
     
     info "Configuring bridge integration..."
     
-    # Install system dependencies needed for bt-bridge
-    install_bridge_dependencies
-    
-    # Check if bt-bridge.service exists
-    if ! systemctl list-unit-files bt-bridge.service &>/dev/null; then
-        warn "bt-bridge.service not found"
-        warn "Bridge integration configured, but bt-bridge daemon needs to be installed separately"
-        warn "You can install it from the web UI or manually from: https://github.com/hemna/pi-bt-bridge"
-    fi
+    # Install the vendored bt-bridge daemon from this repo
+    install_bridge
     
     # Create drop-in directory
     sudo mkdir -p /etc/systemd/system/pi-bt-hub.service.d
@@ -447,8 +488,7 @@ $USER ALL=(root) NOPASSWD: /bin/systemctl show bt-bridge.service *
 $USER ALL=(root) NOPASSWD: /bin/journalctl -u bt-bridge.service *
 
 # bt-bridge installation (one-click install from web UI)
-# The wrapper script is created by pi-bt-hub to cd into the repo before running install
-$USER ALL=(root) NOPASSWD: /tmp/bt-bridge-install-wrapper.sh
+$USER ALL=(root) NOPASSWD: $SCRIPT_DIR/install.sh --bridge-only
 EOF
 
     # Validate sudoers file syntax
@@ -468,6 +508,13 @@ EOF
 
 # Main installation
 main() {
+    if [ "${1:-}" = "--bridge-only" ]; then
+        check_sudo
+        check_python
+        install_bridge
+        return
+    fi
+
     echo ""
     echo "╔════════════════════════════════════════╗"
     echo "║         Pi BT Hub Installer            ║"

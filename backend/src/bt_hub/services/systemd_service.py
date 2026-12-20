@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
-import os
 import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 logger = logging.getLogger(__name__)
+
+
+def _repo_root() -> Path:
+    """Return the repository root that holds install.sh."""
+    return Path(__file__).resolve().parents[4]
 
 
 @dataclass
@@ -255,91 +259,28 @@ class SystemdService:
             return stderr or "Failed to retrieve logs"
 
     async def install_bt_bridge(self) -> InstallResult:
-        """Install bt-bridge from GitHub.
+        """Install bt-bridge from this repository's bundled installer.
 
-        Clones the repo and runs the install script.
-        Requires sudoers permission for the install script.
+        Requires sudoers permission for install.sh --bridge-only.
         """
-        logger.info("Installing bt-bridge...")
+        logger.info("Installing bt-bridge from this repository...")
 
-        # Determine install location
-        home = os.path.expanduser("~")
-        install_dir = os.path.join(home, "pi-bt-bridge")
-
-        # Check if already installed
-        if os.path.exists(install_dir):
-            logger.info("bt-bridge directory already exists at %s", install_dir)
-            # Try to pull latest and reinstall
-            exit_code, stdout, stderr = await self._run_command(
-                "git",
-                "-C",
-                install_dir,
-                "pull",
-                timeout=60.0,
-            )
-            if exit_code != 0:
-                return InstallResult(
-                    success=False,
-                    message="Failed to update existing bt-bridge installation",
-                    output=stderr or stdout,
-                    exit_code=exit_code,
-                )
-        else:
-            # Clone the repository
-            logger.info("Cloning bt-bridge to %s", install_dir)
-            exit_code, stdout, stderr = await self._run_command(
-                "git",
-                "clone",
-                "https://github.com/hemna/pi-bt-bridge.git",
-                install_dir,
-                timeout=120.0,
-            )
-            if exit_code != 0:
-                return InstallResult(
-                    success=False,
-                    message="Failed to clone bt-bridge repository",
-                    output=stderr or stdout,
-                    exit_code=exit_code,
-                )
-
-        # Run the install script from the repo directory
-        install_script = os.path.join(install_dir, "scripts", "install.sh")
-        if not os.path.exists(install_script):
+        install_script = _repo_root() / "install.sh"
+        if not install_script.exists():
             return InstallResult(
                 success=False,
-                message="Install script not found at scripts/install.sh",
+                message="Install script not found at install.sh",
                 output="",
                 exit_code=-1,
             )
 
-        # Make sure script is executable
-        os.chmod(install_script, 0o755)
-
-        logger.info("Running bt-bridge install script from %s...", install_dir)
-        # Run from the repo directory so relative paths work
-        # We use a wrapper script approach: create a temp script that cd's and runs
-        # This avoids the sudoers complexity of bash -c
-        # Also set PIP_BREAK_SYSTEM_PACKAGES to work around PEP 668 on Debian/Ubuntu
-        wrapper_script = "/tmp/bt-bridge-install-wrapper.sh"
-        wrapper_content = f"""#!/bin/bash
-export PIP_BREAK_SYSTEM_PACKAGES=1
-cd {install_dir}
-exec bash scripts/install.sh
-"""
-        try:
-            with open(wrapper_script, "w") as f:
-                f.write(wrapper_content)
-            os.chmod(wrapper_script, 0o755)
-
-            exit_code, stdout, stderr = await self._run_command(
-                "sudo",
-                wrapper_script,
-                timeout=300.0,  # 5 minutes for install
-            )
-        finally:
-            # Clean up wrapper script
-            with contextlib.suppress(OSError):
-                os.unlink(wrapper_script)
+        logger.info("Running bt-bridge installer from %s...", install_script)
+        exit_code, stdout, stderr = await self._run_command(
+            "sudo",
+            str(install_script),
+            "--bridge-only",
+            timeout=300.0,  # 5 minutes for install
+        )
 
         combined_output = stdout
         if stderr:
@@ -352,13 +293,12 @@ exec bash scripts/install.sh
                 output=combined_output,
                 exit_code=exit_code,
             )
-        else:
-            message = "Installation failed"
-            if "permission denied" in combined_output.lower():
-                message = "Permission denied - check sudoers configuration"
-            return InstallResult(
-                success=False,
-                message=message,
-                output=combined_output,
-                exit_code=exit_code,
-            )
+        message = "Installation failed"
+        if "permission denied" in combined_output.lower():
+            message = "Permission denied - check sudoers configuration"
+        return InstallResult(
+            success=False,
+            message=message,
+            output=combined_output,
+            exit_code=exit_code,
+        )
